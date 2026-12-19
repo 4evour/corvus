@@ -188,6 +188,13 @@ func (s *Server) Handler() http.Handler {
 	adm("POST /api/security-rules/geoip/refresh", s.geoipRefresh)
 	priv("GET /api/rule-templates", s.listTemplates)
 	op("POST /api/security-rules/from-template", s.ruleFromTemplate)
+
+	priv("GET /api/security-exceptions", s.listSecurityExceptions) // security_exceptions.go
+	priv("GET /api/security-exceptions/{id}", s.getSecurityException)
+	op("POST /api/security-exceptions", s.createSecurityException)
+	op("PUT /api/security-exceptions/{id}", s.updateSecurityException)
+	op("PATCH /api/security-exceptions/{id}", s.patchSecurityException)
+	op("DELETE /api/security-exceptions/{id}", s.deleteSecurityException)
 	priv("GET /api/managed-rules", s.managedRules)
 	adm("PUT /api/settings/managed-rules", s.putManagedRules)
 	adm("POST /api/managed-rules/check", s.checkManagedRules)
@@ -240,6 +247,7 @@ func (s *Server) Handler() http.Handler {
 	priv("GET /api/traffic/hosts", s.trafficHosts)
 	priv("GET /api/traffic/top-paths", s.trafficTopPaths)
 	priv("GET /api/traffic/logs", s.trafficLogs)
+	priv("GET /api/traffic/logs/ref/{rid}", s.trafficLogRef)
 	priv("GET /api/traffic/events", s.trafficEvents)
 
 	op("POST /api/certificates/acme", s.issueACME)

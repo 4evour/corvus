@@ -267,8 +267,10 @@ type IPList struct {
 	FetchError   string     `json:"fetch_error"`
 	FetchWarning string     `json:"fetch_warning"`
 	Rules        int        `json:"rules"`
-	CreatedAt    time.Time  `json:"created_at"`
-	UpdatedAt    time.Time  `json:"updated_at"`
+	// Exceptions is the number of security exceptions whose conditions use the list.
+	Exceptions int       `json:"exceptions"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
 
 	// FetchErrorHint classifies FetchError (internal/hints); computed when read, not stored.
 	FetchErrorHint string `json:"fetch_error_hint,omitempty"`
@@ -318,9 +320,14 @@ func (s *Store) ListIPLists(ctx context.Context) ([]IPList, error) {
 		if err != nil {
 			return nil, err
 		}
-		use := ListUsage(rules)
+		excs, err := s.ListSecurityExceptions(ctx)
+		if err != nil {
+			return nil, err
+		}
+		use, exc := ListUsage(rules), exceptionListUsage(excs)
 		for i := range out {
 			out[i].Rules = use[out[i].ID]
+			out[i].Exceptions = exc[out[i].ID]
 		}
 	}
 	return out, nil
@@ -456,6 +463,13 @@ func (s *Store) DeleteIPList(ctx context.Context, id int64) error {
 	}
 	if n := ListUsage(rules)[id]; n > 0 {
 		return fmt.Errorf("list is used by %d security rule(s)", n)
+	}
+	excs, err := s.ListSecurityExceptions(ctx)
+	if err != nil {
+		return err
+	}
+	if n := exceptionListUsage(excs)[id]; n > 0 {
+		return fmt.Errorf("list is used by %d security exception(s)", n)
 	}
 	res, err := s.q.ExecContext(ctx, `DELETE FROM ip_lists WHERE id = ?`, id)
 	if err != nil {

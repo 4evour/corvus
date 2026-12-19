@@ -13,11 +13,11 @@ func TestSkipRuleValidation(t *testing.T) {
 	cond := store.Condition{Field: "http.path", Operator: "starts_with", Value: []string{"/api/"}}
 	r := rule(cond)
 	r.Action, r.StatusCode, r.SkipBasicAuth = "skip", 404, true
-	r.Skip = []string{"challenge", "exploits:sqli", " body:react2shell ", "exploits:sqli", "body:encoded"}
+	r.Skip = []string{"challenge", "exploits:sqli", " body:react2shell ", "exploits:sqli", "body:encoded", "body:too_large"}
 	if err := SecurityRule(r, nil, nil); err != nil {
 		t.Fatalf("skip rule rejected: %v", err)
 	}
-	if want := []string{"challenge", "exploits:sqli", "body:react2shell", "body:encoded"}; !slices.Equal(r.Skip, want) {
+	if want := []string{"challenge", "exploits:sqli", "body:react2shell", "body:encoded", "body:too_large"}; !slices.Equal(r.Skip, want) {
 		t.Fatalf("skip = %q, want %q", r.Skip, want)
 	}
 	if r.StatusCode != 403 || r.SkipBasicAuth {
@@ -51,6 +51,9 @@ func TestSkipRuleValidation(t *testing.T) {
 		"signature":       {"body:Bad Id"},
 		"empty signature": {"body:"},
 		"too many":        slices.Repeat([]string{"body"}, MaxSkipFeatures+1),
+		"regex error":     {"body:regex-error"},
+		"anomaly":         {"challenge", "body:multipart-anomaly"},
+		"unreadable":      {"body:unreadable"},
 	}
 	for name, list := range bad {
 		r := rule(cond)
@@ -58,7 +61,7 @@ func TestSkipRuleValidation(t *testing.T) {
 		err := SecurityRule(r, nil, nil)
 		if err == nil {
 			t.Errorf("%s accepted: %q", name, r.Skip)
-		} else if !strings.Contains(err.Error(), "check") {
+		} else if !strings.Contains(err.Error(), "check") && !strings.Contains(err.Error(), "never skipped") {
 			t.Errorf("%s: unexpected error %v", name, err)
 		}
 	}

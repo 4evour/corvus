@@ -194,20 +194,13 @@ http {
         ""      $corvus_x;
         default $corvus_exploit_d;
     }
+    # Rendered from the attack-pattern table (control/internal/detections), which the
+    # gateway also gets in rules.json ("exploit_patterns").
     map "$request_uri $uri" $corvus_exploit {
         default "";
-        "~*(?:\.|%2e|%252e)(?:\.|%2e|%252e)(?:[/\x5c]|%2f|%5c|%252f|%255c)"                 "traversal";
-        "~*/\.(?:env|git|svn|hg|htpasswd|htaccess|ds_store|aws|ssh)(?:[/?\s]|$)"          "dotfile";
-        "~*/(?:wp-config\.php|phpmyadmin|vendor/phpunit|cgi-bin/|boaform|hnap1|actuator/(?:env|heapdump))" "scanner";
-        "~*^/@fs/"                                                                          "scanner";
-        "~*union(?:\s|%20|%09|%0a|%0d|\+)+(?:all(?:\s|%20|%09|%0a|%0d|\+)+)?select"     "sqli";
-        "~*(?:<script|%3cscript|javascript:|onerror(?:=|%3d))"                             "xss";
-        "~*(?:etc/passwd|proc/self/environ|pearcmd)"                                        "lfi";
-        "~*(?:php|phar|expect|data)(?::|%3a)(?:/|%2f)(?:/|%2f)"                             "lfi";
-        "~*(?:allow_url_include|auto_prepend_file|auto_append_file)(?:=|%3d)"              "php-cgi";
-        "~*[?&+]%ad[a-z]"                                                                   "php-cgi";
-        "~*(?:<|%3c)(?:\?|%3f)(?:php|=|%3d)"                                                "php-code";
-        "~*(?:\$\{jndi:|%24%7bjndi)"                                                         "log4shell";
+{{- range .ExploitPatterns}}
+        "~*{{.PCRE}}" "{{.Category}}";
+{{- end}}
     }
     # The detection as logged: empty when a security rule with a skip action left the
     # request's category out ($corvus_xskip, set by corvus/rules.lua).
@@ -223,10 +216,11 @@ http {
         {{.}} 1;
 {{- end}}
     }
-    # Not limited: exempt networks, or requests a security rule allowed ($corvus_skip).
+    # Not limited: exempt networks, requests a security rule allowed ($corvus_skip) or a
+    # security exception lets past the rate limit ($corvus_rlx, set by corvus/rules.lua).
     # Counted per client (IPv4 address or IPv6 /64) and host: a policy shared by several
     # hosts gives each host its own budget.
-    map "$corvus_rl{{.ID}}_exempt$corvus_skip" $corvus_rl{{.ID}}_key {
+    map "$corvus_rl{{.ID}}_exempt$corvus_skip$corvus_rlx" $corvus_rl{{.ID}}_key {
         "0"     "$corvus_host $corvus_client";
         default "";
     }
@@ -259,16 +253,25 @@ http {
     map $arg_utm_source $corvus_log_us { "~(?s)^(.{0,300})" $1; }
     map $arg_utm_medium $corvus_log_um { "~(?s)^(.{0,300})" $1; }
     map $arg_utm_campaign $corvus_log_uc { "~(?s)^(.{0,300})" $1; }
+    # Fields are only ever appended at the end (after $corvus_log_uc), in the order of the
+    # registry in control/internal/traffic/parse.go; the "c1" tag stays. $request_id is the
+    # reference the block and challenge pages show; $corvus_exc the security exceptions
+    # and skip rules a request used (set by corvus/rules.lua; Corvus ids only).
     log_format corvus_log escape=json
         'c1\t$msec\t$corvus_host\t$request_method\t$status\t$body_bytes_sent\t$request_time\t'
         '$remote_addr\t$corvus_wr\t$corvus_exploit_log\t$limit_req_status\t$corvus_rule\t$corvus_cc\t'
         '$corvus_body\t$corvus_ban\t$corvus_log_uri\t$corvus_log_ua\t'
-        '$corvus_ref\t$corvus_log_us\t$corvus_log_um\t$corvus_log_uc';
+        '$corvus_ref\t$corvus_log_us\t$corvus_log_um\t$corvus_log_uc\t$request_id\t$corvus_exc';
     # The same fields up to $corvus_ban, composed in C for the Lua access log (one variable
     # read instead of fourteen). None of them can contain a tab or newline: method and
     # address are validated by nginx, the others are set by Corvus.
     map $request_method $corvus_log_fields {
         default "$msec\t$corvus_host\t$request_method\t$status\t$body_bytes_sent\t$request_time\t$remote_addr\t$corvus_wr\t$corvus_exploit_log\t$limit_req_status\t$corvus_rule\t$corvus_cc\t$corvus_body\t$corvus_ban";
+    }
+    # The fields after $corvus_log_uc, for the Lua access log (Corvus-generated, never a
+    # tab or newline).
+    map $request_method $corvus_log_ext {
+        default "$request_id\t$corvus_exc";
     }
     access_log syslog:server=unix:{{.P.DataDir}}/run/corvus-access.sock,nohostname,tag=corvus corvus_log;
 
@@ -294,6 +297,8 @@ http {
         set $corvus_body "";
         set $corvus_ban "";
         set $corvus_xskip "";
+        set $corvus_exc "";
+        set $corvus_rlx "";
         set $corvus_skip "";
         set $corvus_auth "off";
         location = /version { default_type text/plain; return 200 "{{.Name}}"; }
@@ -371,6 +376,8 @@ http {
         set $corvus_body "";
         set $corvus_ban "";
         set $corvus_xskip "";
+        set $corvus_exc "";
+        set $corvus_rlx "";
 
         location ^~ /.well-known/acme-challenge/ {
             proxy_http_version 1.1;
