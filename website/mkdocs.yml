@@ -117,6 +117,7 @@ nav:
       - Security exceptions: security/exceptions.md
       - IP lists: security/ip-lists.md
       - Challenge & under attack: security/challenge.md
+      - Verified bots: security/bots.md
       - Bans & rate limits: security/bans.md
       - Login page: security/login-page.md
   - Access queue: access-queue.md
@@ -131,6 +132,7 @@ nav:
       - n8n behind Corvus: guides/n8n.md
       - Forgejo or Gitea behind Corvus: guides/forgejo.md
       - Uptime Kuma behind Corvus: guides/uptime-kuma.md
+      - Grafana behind Corvus: guides/grafana.md
       - Corvus behind a Cloudflare Tunnel: guides/cloudflare-tunnel.md
       - A standby Corvus with keepalived: guides/standby-pair.md
   - Compare:
