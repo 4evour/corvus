@@ -427,7 +427,7 @@ Corvus는 큰 업로드를 읽으려고 붙잡아 두지 않습니다. `Content-
 
 [접속 대기열](../access-queue.md)을 연결하고 **접속 대기열 적용 경로**(보통 `/`)를 고릅니다.
 
-### 고급
+### 고급 { #advanced }
 
 ![고급 섹션](../img/proxy-host-advanced.png){ .shot .panel }
 
