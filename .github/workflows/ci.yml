@@ -207,4 +207,4 @@ jobs:
         env: { CORVUS_IMAGE: "corvus/gateway:ci" }
       - name: Upgrade from the latest release (same data volume)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: deploy/dev/upgrade-test.sh "ghcr.io/${GITHUB_REPOSITORY_OWNER}/gateway:latest" corvus/gateway:ci
+        run: deploy/dev/upgrade-test.sh "ghcr.io/corvus-gateway/gateway:latest" corvus/gateway:ci
