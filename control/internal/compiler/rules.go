@@ -44,6 +44,8 @@ type ruleJSON struct {
 	Groups   [][]condJSON `json:"groups"`
 	// Only for action "challenge" (gateway corvus/challenge.lua).
 	Challenge *challengeJSON `json:"challenge,omitempty"`
+	// Only for action "skip": the checks a matching request leaves out.
+	Skip []string `json:"skip,omitempty"`
 }
 
 type challengeJSON struct {
@@ -77,6 +79,12 @@ type hostJSON struct {
 	Exploits bool   `json:"exploits"`
 	Body     string `json:"body"`     // off | log | block
 	BodyMax  int    `json:"body_max"` // bytes
+	// Bodies above BodyMax: "block" refuses them with body inspection in block mode,
+	// except under OversizePass (path prefixes); "pass" lets them through.
+	Oversize     string   `json:"oversize,omitempty"`
+	OversizePass []string `json:"oversize_pass,omitempty"`
+	// Attack-pattern categories not blocked, everywhere (no path) or under a prefix.
+	ExploitExempt []exemptJSON `json:"exploit_exempt,omitempty"`
 	// "Under attack" challenge settings (proxy hosts whose mode is not off). On: always
 	// active; otherwise active while corvus-control has pushed an auto activation for
 	// the host (corvus/underattack.lua).
@@ -84,6 +92,11 @@ type hostJSON struct {
 	// Login page (#294): only for hosts that have it on. Never carries the PIN hash: the
 	// gateway asks corvus-control to check credentials (internal/signin).
 	Login *loginJSON `json:"login,omitempty"`
+}
+
+type exemptJSON struct {
+	Category string `json:"c"`
+	Path     string `json:"p,omitempty"`
 }
 
 type loginJSON struct {
@@ -95,6 +108,8 @@ type loginJSON struct {
 
 type underAttackJSON struct {
 	On bool `json:"on"`
+	// Parent domain of the pass cookie (optional, corvus/challenge.lua).
+	CookieDomain string `json:"cookie_domain,omitempty"`
 	challengeJSON
 }
 
@@ -174,6 +189,9 @@ func (c *Compiler) rulePolicy(ctx context.Context, s *store.Store, hosts []store
 		if rc.Action == "challenge" {
 			rj.Challenge = &challengeJSON{Mode: rc.ChallengeMode, Difficulty: rc.ChallengeDifficulty, TTL: rc.ChallengeTTL, Bind: rc.ChallengeBind}
 		}
+		if rc.Action == "skip" {
+			rj.Skip = rc.Skip
+		}
 		for _, g := range rc.Expression.Groups {
 			var cg []condJSON
 			for _, cond := range g {
@@ -204,10 +222,16 @@ func (c *Compiler) rulePolicy(ctx context.Context, s *store.Store, hosts []store
 			continue
 		}
 		hj := hostJSON{Rules: []int{}, CF: h.ClientIP == "cloudflare", Exploits: h.BlockExploits, Body: h.BodyInspection, BodyMax: h.BodyMaxKB * 1024}
+		if h.BodyOversize == store.BodyOversizeBlock {
+			hj.Oversize, hj.OversizePass = h.BodyOversize, h.BodyOversizePassPaths
+		}
+		for _, e := range h.ExploitExempt {
+			hj.ExploitExempt = append(hj.ExploitExempt, exemptJSON{Category: e.Category, Path: e.Path})
+		}
 		if h.UnderAttack == "on" || h.UnderAttack == "auto" {
 			uc := h.UnderAttackConfig
 			validate.UnderAttackDefaults(&uc)
-			hj.UnderAttack = &underAttackJSON{On: h.UnderAttack == "on",
+			hj.UnderAttack = &underAttackJSON{On: h.UnderAttack == "on", CookieDomain: uc.CookieDomain,
 				challengeJSON: challengeJSON{Mode: uc.Mode, Difficulty: uc.Difficulty, TTL: uc.TTL, Bind: uc.Bind}}
 		}
 		if h.Login.Enabled {
