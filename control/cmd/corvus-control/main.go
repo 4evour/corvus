@@ -591,6 +591,21 @@ func run() error {
 		slog.Info("access list IP rules converted to security rules", "rules", n)
 	}
 
+	// Automatic IP bans (fail2ban-style) pushed to the gateway's shared memory, and the
+	// ban list of TCP/UDP streams as a range file (run/bans/current). That file is written
+	// before the gateway starts: its stream workers map it when they load the configuration.
+	ban := &autoban.Service{Store: st, Traffic: tc}
+	if withGateway {
+		ban.PushURL = "http://127.0.0.1:9180/bans"
+		ban.HitsURL = "http://127.0.0.1:9180/bad-behaviour"
+		ban.StatusKey = statusKey
+		ban.SeedFile = filepath.Join(dataDir, "run", "bans-seed.json")
+		ban.SnapshotDir = filepath.Join(dataDir, "run", "bans")
+		if err := ban.WriteSnapshot(ctx, time.Now()); err != nil {
+			slog.Error("stream ban list not written at startup; streams refuse no banned client until it is", "err", err)
+		}
+	}
+
 	// Degraded mode: whatever goes wrong with the gateway, the control plane and
 	// its console keep running so the operator can fix it.
 	if err := dep.EnsureCurrent(ctx); err != nil {
@@ -674,14 +689,6 @@ func run() error {
 	}
 	go rulesSvc.Run(ctx)
 
-	// Automatic IP bans (fail2ban-style) pushed to the gateway's shared memory.
-	ban := &autoban.Service{Store: st, Traffic: tc}
-	if withGateway {
-		ban.PushURL = "http://127.0.0.1:9180/bans"
-		ban.HitsURL = "http://127.0.0.1:9180/bad-behaviour"
-		ban.StatusKey = statusKey
-		ban.SeedFile = filepath.Join(dataDir, "run", "bans-seed.json")
-	}
 	// "Under attack" mode, automatic activations pushed to the gateway's shared memory.
 	ua := &underattack.Service{Store: st, Traffic: tc}
 	// Login page session versions pushed to the gateway's shared memory (#294).
@@ -701,6 +708,8 @@ func run() error {
 	if withGateway {
 		// access log records the gateway could not deliver (console, /metrics, alert)
 		go tc.PollLogDrops(ctx, "http://127.0.0.1:9180/log-drops", statusKey, traffic.LogDropsPollInterval)
+		// connections refused on TCP/UDP streams and the state of their ban list
+		go tc.PollStreamBans(ctx, filepath.Join(dataDir, "run", "stream-bans-status.json"), traffic.StreamBansPollInterval)
 	}
 	go ua.Run(ctx)
 	go sessions.Run(ctx)
