@@ -161,12 +161,25 @@ Restart Grafana after changing them.
   set it.
 
 Containers can get a new address when they are recreated. Either give Corvus a fixed address on
-the shared network and whitelist that address:
+the shared network and whitelist that address, or whitelist the network's subnet (for example
+`172.30.250.0/24`). A subnet keeps working when the address changes, but trusts every container
+on that network.
+
+Docker only accepts `ipv4_address` on a network created with a subnet. Create the shared network
+as the [Cloudflare Tunnel guide](cloudflare-tunnel.md) does:
+
+```bash
+docker network create --subnet 172.30.250.0/24 proxy
+```
+
+Then keep Corvus on its `default` network and give it the fixed address on `proxy`; Grafana only
+needs `proxy`:
 
 ```yaml
 services:
   corvus:
     networks:
+      default: {}
       proxy:
         ipv4_address: 172.30.250.10
   grafana:
@@ -178,20 +191,24 @@ networks:
     external: true
 ```
 
-or whitelist the network's subnet (for example `172.30.250.0/24`). A subnet keeps working when
-the address changes, but trusts every container on that network. Use `docker network inspect
-<name>` to see the network's `Subnet`. Use your own values.
+Use your own subnet and addresses. If `proxy` already exists without a subnet, Docker cannot use
+`ipv4_address` on it; create a new network with a subnet or whitelist the existing network's
+subnet. `docker network inspect <name>` shows the network's `Subnet`.
 
-!!! warning "A Corvus user name is a Grafana login"
+!!! warning "A Corvus user name can match a Grafana login or email"
     A Corvus sign-in user whose name matches an existing Grafana user is signed in as that
-    Grafana user. In particular, a Corvus user named `admin` becomes Grafana's built-in
-    administrator, with all its rights. Corvus user names are lower-case letters, digits and
-    `. _ @ -` (the first character is a letter or digit), and Grafana logins are
-    case-insensitive. Match them to Grafana logins on purpose, and do not create a Corvus
-    sign-in user called `admin` unless that is the account you mean to hand out.
+    Grafana user. Grafana looks the header value up by login and by email, checking email first.
+    The built-in `admin` account has the default email `admin@localhost`, and Corvus user names
+    may contain `@`: a Corvus user named `admin`, `admin@localhost`, or named after any existing
+    Grafana user's email address is signed in as that Grafana user. Corvus user names are
+    lower-case letters, digits and `. _ @ -` (the first character is a letter or digit), and
+    matches are case-insensitive. Choose names that match the Grafana logins or email addresses
+    you mean on purpose; do not create a Corvus sign-in user with one of those names unless that
+    is the account you mean to hand out.
 
 - **`GF_AUTH_DISABLE_LOGIN_FORM=true`** (optional) hides Grafana's own login form. It does not
-  replace the whitelist or the network separation; keep port 3000 unpublished either way.
+  turn off HTTP basic auth or replace the whitelist or the network separation; see the note on
+  hosts without a Login page in section 4. Keep port 3000 unpublished either way.
 - **`GF_AUTH_SIGNOUT_REDIRECT_URL=https://grafana.example.com/__corvus/login`** (optional) is
   `[auth] signout_redirect_url`. After **Sign out** in Grafana the browser lands on the Corvus
   login page. Grafana's sign-out does not end the Corvus session by itself: if the Corvus session
@@ -217,6 +234,10 @@ data. The same prefix would also drop Corvus's login gate in front of Grafana's 
 management API. Leave `/api/` closed and add `/api/health` only. See
 [Paths without sign-in](../security/login-page.md#paths-without-sign-in).
 
+An [allow rule](../security/rules.md#then-action) with **Also skip Basic auth** skips the Corvus
+Login page as well as password protection. Its requests therefore receive no `X-Corvus-User`
+header; use it only for clients that do not need Grafana to sign them in.
+
 **Scripts with a service account token.** A bearer token is not a Corvus session, so it does not
 pass the Login page: `curl -H "Authorization: Bearer <token>"
 https://grafana.example.com/api/search` is answered by Corvus with
@@ -230,6 +251,18 @@ token works with `Authorization: Bearer <token>`, and without a token Grafana an
 second host. That host is reachable without Corvus's Login page, so restrict it to the
 addresses your scripts run from (for example with a rule or a firewall), or do not expose it
 publicly.
+
+!!! warning "Hosts without a Login page still have Grafana's own authentication"
+    A proxy host without Corvus's **Login page** is not unauthenticated. Grafana's HTTP basic auth
+    is on by default, and `GF_AUTH_DISABLE_LOGIN_FORM=true` only hides the login form; it does not
+    turn basic auth off. Nobody signs in through Grafana's form when the auth proxy is in front,
+    so the default administrator password may never have been changed; if it is still `admin`,
+    that login can still work through basic auth on that host. Set a strong password for the
+    Grafana administrator: `GF_SECURITY_ADMIN_PASSWORD` on first start, or change the password
+    in Grafana afterwards. You can also set `GF_AUTH_BASIC_ENABLED=false`; service account
+    tokens use the `Authorization: Bearer` header, not basic auth, and keep working. This
+    applies to any host without a Login page, including the API host and the optional
+    shared-dashboard host below.
 
 **Shared dashboards.** Grafana's shared dashboards (called public dashboards before Grafana
 11.5; the paths still say `public`) are meant to open without signing in. In Grafana 13.4 a
@@ -246,10 +279,11 @@ shared dashboard uses these anonymous paths:
 
 If you keep shared dashboards on the same host as the Login page, add `/public-dashboards/`,
 `/bootdata/`, `/api/public/dashboards/` and `/public/` to **Paths without sign-in**. That opens
-`/public-dashboards/list`, the signed-in list page, as well, although its data still needs a
-Grafana session; it also opens all of Grafana's static assets. The management API under
-`/api/dashboards/.../public-dashboards` stays behind the Corvus login. If that is broader than
-you want, the simpler arrangement is another host without a **Login page** (for example
+`/public-dashboards/list`, the signed-in list page's HTML, as well; it also opens all of
+Grafana's static assets. The list page's data and the management API under
+`/api/dashboards/.../public-dashboards` still require both Grafana authentication and Corvus's
+Login page; they are not in the exemption list. If that is broader than you want, the simpler
+arrangement is another host without a **Login page** (for example
 `grafana-public.example.com` → `grafana:3000`), as for the API host. A shared dashboard is
 public by design; dashboards you have not shared stay behind Grafana's authenticated UI. See
 [Shared dashboards](https://grafana.com/docs/grafana/latest/visualizations/dashboards/share-dashboards-panels/shared-dashboards/).

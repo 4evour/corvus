@@ -116,7 +116,7 @@ Grafana 로그에 *"Request Origin is not authorized"*가 남으면 그 Origin�
 Corvus가 사용자 이름을 넘기려면 먼저 방문자가 누구인지 알아야 합니다.
 
 1. 메뉴의 *보안* 아래 **로그인 사용자**에서 그룹을 하나 만들고(예: `grafana-users`) 사람들을
-   그 그룹에 넣습니다([로그인 사용자 만들기](../security/login-page.md) 참고).
+   그 그룹에 넣습니다([로그인 사용자 만들기](../security/login-page.md#set-up-sign-in-users) 참고).
 2. Grafana 프록시 호스트를 편집해 **보호** 섹션으로 갑니다.
 3. **로그인 요구**를 **로그인 페이지**로, **로그인 방식**을 **로그인 사용자**로 정합니다.
    **허용 그룹**을 고르고 **앱에 사용자 이름 전달**을 켭니다.
@@ -159,12 +159,25 @@ Corvus는 그 방식에서 `X-Corvus-User`를 보내지 않습니다. 자세한 
   반드시 설정하세요.
 
 컨테이너는 다시 만들 때 주소가 바뀔 수 있습니다. 그래서 공유 네트워크에서 Corvus에 고정
-주소를 주고 그 주소만 whitelist에 넣거나,
+주소를 주고 그 주소만 whitelist에 넣거나, 네트워크의 대역(예: `172.30.250.0/24`)을
+whitelist에 넣습니다. 대역을 넣으면 주소가 바뀌어도 계속 동작하지만, 그 네트워크의 모든
+컨테이너를 신뢰하게 됩니다.
+
+Docker는 서브넷을 지정해 만든 네트워크에서만 `ipv4_address`를 받아들입니다. [Cloudflare
+Tunnel 안내](cloudflare-tunnel.md)처럼 공유 네트워크를 서브넷과 함께 만드세요.
+
+```bash
+docker network create --subnet 172.30.250.0/24 proxy
+```
+
+그다음 Corvus는 `default` 네트워크에 그대로 두고 `proxy`에서 고정 주소를 줍니다.
+Grafana에는 `proxy`만 있으면 됩니다.
 
 ```yaml
 services:
   corvus:
     networks:
+      default: {}
       proxy:
         ipv4_address: 172.30.250.10
   grafana:
@@ -176,20 +189,24 @@ networks:
     external: true
 ```
 
-네트워크의 대역(예: `172.30.250.0/24`)을 whitelist에 넣습니다. 대역을 넣으면 주소가 바뀌어도
-계속 동작하지만, 그 네트워크의 모든 컨테이너를 신뢰하게 됩니다. 네트워크 대역은
-`docker network inspect <이름>`의 `Subnet`에서 확인하세요. 값은 환경에 맞게 바꿔야 합니다.
+서브넷과 주소는 환경에 맞게 바꾸세요. `proxy` 네트워크가 서브넷 없이 이미 있다면 그
+네트워크에는 `ipv4_address`를 쓸 수 없으므로, 서브넷이 있는 새 네트워크를 만들거나 기존
+네트워크의 대역을 whitelist에 넣으세요. 네트워크의 `Subnet`은
+`docker network inspect <이름>`에서 확인합니다.
 
-!!! warning "Corvus 사용자 이름이 곧 Grafana 로그인입니다"
-    Corvus 로그인 사용자의 이름이 이미 있는 Grafana 사용자와 같으면 그 Grafana 사용자로
-    로그인됩니다. 특히 `admin`이라는 Corvus 로그인 사용자는 Grafana의 내장 관리자가 되어 모든
-    권한을 받습니다. Corvus 사용자 이름은 소문자, 숫자, `. _ @ -`로 이루어지고(첫 글자는
-    문자나 숫자) Grafana 로그인은 대소문자를 구별하지 않습니다. Grafana 로그인과 의도적으로
-    맞추고, 그 계정을 넘겨줄 뜻이 아니라면 `admin`이라는 Corvus 로그인 사용자는 만들지
-    마세요.
+!!! warning "Corvus 사용자 이름은 Grafana 로그인이나 이메일과 같을 수 있습니다"
+    Corvus 로그인 사용자의 이름이 이미 있는 Grafana 사용자의 로그인이나 이메일과 같으면 그
+    Grafana 사용자로 로그인됩니다. Grafana는 이 값을 이메일과 로그인으로 차례로 찾으며
+    이메일을 먼저 확인합니다. 내장 `admin` 계정의 기본 이메일은 `admin@localhost`이고 Corvus
+    사용자 이름에는 `@`가 허용되므로, `admin`, `admin@localhost` 또는 기존 Grafana 사용자의
+    이메일을 이름으로 쓴 Corvus 사용자도 그 Grafana 사용자로 로그인됩니다. Corvus 사용자
+    이름은 소문자, 숫자, `. _ @ -`로 이루어지고(첫 글자는 문자나 숫자) 대소문자를 구별하지
+    않습니다. Grafana 로그인이나 이메일과 의도적으로 맞추고, 그 계정을 넘겨줄 뜻이 아니라면
+    그런 이름의 Corvus 로그인 사용자는 만들지 마세요.
 
-- **`GF_AUTH_DISABLE_LOGIN_FORM=true`** (선택)는 Grafana 자체의 로그인 폼을 숨깁니다.
-  whitelist나 네트워크 분리를 대신하지 않으므로, 어느 경우든 3000 포트는 게시하지 마세요.
+- **`GF_AUTH_DISABLE_LOGIN_FORM=true`** (선택)는 Grafana 자체의 로그인 폼을 숨깁니다. HTTP
+  기본 인증을 끄거나 whitelist·네트워크 분리를 대신하지 않으므로, 4절의 로그인 페이지가 없는
+  호스트 관련 주의를 보세요. 어느 경우든 3000 포트는 게시하지 마세요.
 - **`GF_AUTH_SIGNOUT_REDIRECT_URL=https://grafana.example.com/__corvus/login`** (선택)는
   `[auth] signout_redirect_url`입니다. Grafana에서 **Sign out**을 누르면 브라우저가 Corvus
   로그인 페이지로 이동합니다. 다만 Grafana의 로그아웃이 Corvus 세션을 끝내지는 않습니다.
@@ -215,6 +232,10 @@ Grafana는 `401`로 답하며 대시보드가 데이터를 불러오지 못합�
 인증된 관리 API 앞에 세운 Corvus 로그인 관문도 없애는 셈입니다. `/api/`는 닫아 두고
 `/api/health`만 넣으세요([로그인 없이 열 경로](../security/login-page.md#paths-without-sign-in) 참고).
 
+[보안 규칙](../security/rules.md)의 허용 규칙에서 **Basic 인증도 건너뛰기**를 켜면 비밀번호
+보호와 마찬가지로 Corvus 로그인 페이지도 건너뜁니다. 그런 요청에는 `X-Corvus-User` 헤더가
+전달되지 않으므로, Grafana가 사용자를 로그인시켜야 하는 클라이언트에는 쓰지 마세요.
+
 **서비스 계정 토큰을 쓰는 스크립트.** 베어러 토큰은 Corvus 세션이 아니므로 로그인 페이지를
 통과하지 못합니다. `curl -H "Authorization: Bearer <토큰>" https://grafana.example.com/api/search`는
 Grafana가 토큰을 보기도 전에 Corvus가 `401 {"error":"login_required"}`로 답합니다. API에는
@@ -227,8 +248,20 @@ Grafana가 토큰을 보기도 전에 Corvus가 `401 {"error":"login_required"}`
 거쳐 `200`으로 답했습니다. 이 호스트는 Corvus 로그인 페이지 없이 닿으므로 스크립트가 도는
 주소만 허용하도록 제한하세요(예: 규칙이나 방화벽, 또는 공개하지 않기).
 
-**공유 대시보드.** Grafana의 공유 대시보드(이름이 공개 대시보드였고, 경로에는 여전히
-`public`이 들어갑니다)는 로그인 없이 열도록 만든 기능입니다. Grafana 13.4에서 공유
+!!! warning "로그인 페이지가 없는 호스트에도 Grafana 자체 인증이 있습니다"
+    Corvus **로그인 페이지**가 없는 프록시 호스트가 인증 없이 열리는 것은 아닙니다. Grafana의
+    HTTP 기본 인증은 기본으로 켜져 있고, `GF_AUTH_DISABLE_LOGIN_FORM=true`는 로그인 폼만
+    숨길 뿐 기본 인증을 끄지 않습니다. 인증 프록시가 앞에 있으면 보통 Grafana 폼으로 로그인할
+    일이 없으므로 기본 관리자 비밀번호를 바꾸지 않았을 수 있고, 비밀번호가 아직 `admin`이면
+    그 기본 `admin` 로그인이 그 호스트의 기본 인증으로 여전히 통할 수 있습니다. Grafana
+    관리자에게 강한 비밀번호를 설정하세요. 처음 시작할 때 `GF_SECURITY_ADMIN_PASSWORD`를
+    설정하고, 이미 시작한 뒤에는 Grafana에서 비밀번호를 바꿉니다. `GF_AUTH_BASIC_ENABLED=false`도
+    고려할 수 있습니다. 서비스 계정 토큰은 기본 인증이 아니라 `Authorization: Bearer`
+    헤더를 쓰므로 이 설정을 꺼도 계속 동작합니다. 이 내용은 아래의 API 호스트와 선택 사항인
+    공유 대시보드 호스트를 포함해 로그인 페이지가 없는 모든 호스트에 적용됩니다.
+
+**공유 대시보드.** Grafana의 공유 대시보드(Grafana 11.5 전에는 공개 대시보드였고, 경로에는
+여전히 `public`이 들어갑니다)는 로그인 없이 열도록 만든 기능입니다. Grafana 13.4에서 공유
 대시보드는 다음 익명 경로를 씁니다.
 
 | 경로 | 용도 |
@@ -243,9 +276,10 @@ Grafana가 토큰을 보기도 전에 Corvus가 `401 {"error":"login_required"}`
 공유 대시보드를 로그인 페이지와 같은 호스트에 두려면 **로그인 없이 열 경로**에
 `/public-dashboards/`, `/bootdata/`, `/api/public/dashboards/`, `/public/`를 넣습니다. 이렇게
 하면 로그인한 사용자용 목록 페이지인 `/public-dashboards/list`의 HTML과 Grafana의 모든 정적
-자산도 열립니다. 목록 페이지의 데이터와 `/api/dashboards/.../public-dashboards` 관리 API는
-여전히 Grafana 인증이 필요합니다. 이보다 좁게 두고 싶다면 API 호스트처럼 로그인 페이지 없는
-호스트를 하나 더 두면 됩니다(예: `grafana-public.example.com` → `grafana:3000`). 공유
+자산도 열립니다. 목록 페이지의 데이터와 `/api/dashboards/.../public-dashboards` 관리
+API에는 Grafana 인증과 Corvus 로그인 페이지가 모두 필요합니다(예외 목록에 없습니다). 이보다
+좁게 두고 싶다면 API 호스트처럼 로그인 페이지 없는 호스트를 하나 더 두면 됩니다(예:
+`grafana-public.example.com` → `grafana:3000`). 공유
 대시보드는 아무나 볼 수 있게 만든 것이고, 공유하지 않은 대시보드는 Grafana의 인증 화면 뒤에
 남습니다.
 [공유 대시보드](https://grafana.com/docs/grafana/latest/visualizations/dashboards/share-dashboards-panels/shared-dashboards/)를
